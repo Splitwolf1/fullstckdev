@@ -97,146 +97,6 @@ export default function BrowseProductsPage() {
     }
   };
 
-  // Mock products data for backward compatibility
-  const mockProducts = [
-    {
-      id: 1,
-      name: 'Organic Tomatoes',
-      farm: 'Green Valley Farm',
-      farmId: 1,
-      price: 4.5,
-      unit: 'lb',
-      category: 'Vegetables',
-      stock: 150,
-      quality: 'A',
-      rating: 4.8,
-      reviews: 45,
-      distance: 12,
-      certifications: ['Organic', 'Non-GMO'],
-      image: '🍅',
-      description: 'Fresh, vine-ripened organic tomatoes. Perfect for salads and cooking.',
-    },
-    {
-      id: 2,
-      name: 'Fresh Lettuce',
-      farm: 'Sunrise Organics',
-      farmId: 2,
-      price: 3.2,
-      unit: 'lb',
-      category: 'Vegetables',
-      stock: 85,
-      quality: 'A',
-      rating: 4.6,
-      reviews: 32,
-      distance: 8,
-      certifications: ['Organic'],
-      image: '🥬',
-      description: 'Crisp, fresh lettuce. Harvested daily for maximum freshness.',
-    },
-    {
-      id: 3,
-      name: 'Sweet Corn',
-      farm: 'Harvest Hills',
-      farmId: 3,
-      price: 2.8,
-      unit: 'lb',
-      category: 'Vegetables',
-      stock: 200,
-      quality: 'B',
-      rating: 4.9,
-      reviews: 67,
-      distance: 15,
-      certifications: ['Local'],
-      image: '🌽',
-      description: 'Sweet, tender corn. Great for grilling or boiling.',
-    },
-    {
-      id: 4,
-      name: 'Bell Peppers Mix',
-      farm: 'Green Valley Farm',
-      farmId: 1,
-      price: 5.0,
-      unit: 'lb',
-      category: 'Vegetables',
-      stock: 120,
-      quality: 'A',
-      rating: 4.7,
-      reviews: 38,
-      distance: 12,
-      certifications: ['Organic', 'Non-GMO'],
-      image: '🫑',
-      description: 'Colorful mix of red, yellow, and green bell peppers.',
-    },
-    {
-      id: 5,
-      name: 'Organic Carrots',
-      farm: 'Sunrise Organics',
-      farmId: 2,
-      price: 3.5,
-      unit: 'lb',
-      category: 'Vegetables',
-      stock: 180,
-      quality: 'A',
-      rating: 4.8,
-      reviews: 52,
-      distance: 8,
-      certifications: ['Organic', 'Fair Trade'],
-      image: '🥕',
-      description: 'Sweet, crunchy organic carrots. Rich in beta-carotene.',
-    },
-    {
-      id: 6,
-      name: 'Fresh Strawberries',
-      farm: 'Berry Best Farm',
-      farmId: 4,
-      price: 6.5,
-      unit: 'lb',
-      category: 'Fruits',
-      stock: 45,
-      quality: 'A',
-      rating: 5.0,
-      reviews: 89,
-      distance: 10,
-      certifications: ['Organic'],
-      image: '🍓',
-      description: 'Juicy, sweet strawberries. Perfect for desserts.',
-    },
-    {
-      id: 7,
-      name: 'Herb Mix',
-      farm: 'Garden Fresh Co.',
-      farmId: 5,
-      price: 8.0,
-      unit: 'lb',
-      category: 'Herbs',
-      stock: 30,
-      quality: 'A',
-      rating: 4.9,
-      reviews: 41,
-      distance: 6,
-      certifications: ['Organic', 'Local'],
-      image: '🌿',
-      description: 'Fresh herb mix: basil, parsley, cilantro, and more.',
-    },
-    {
-      id: 8,
-      name: 'Potatoes',
-      farm: 'Harvest Hills',
-      farmId: 3,
-      price: 2.2,
-      unit: 'lb',
-      category: 'Vegetables',
-      stock: 300,
-      quality: 'B',
-      rating: 4.5,
-      reviews: 28,
-      distance: 15,
-      certifications: ['Local'],
-      image: '🥔',
-      description: 'Versatile potatoes for all your cooking needs.',
-    },
-  ];
-
   const addToCart = (productId: string) => {
     setCartItems(prev => ({
       ...prev,
@@ -280,6 +140,71 @@ export default function BrowseProductsPage() {
   }, 0);
 
   const cartItemCount = Object.values(cartItems).reduce((sum, qty) => sum + qty, 0);
+
+  const handleCheckout = async () => {
+    const user = auth.getCurrentUser();
+    if (!user) {
+      router.push('/login');
+      return;
+    }
+
+    if (Object.keys(cartItems).length === 0) {
+      return;
+    }
+
+    try {
+      setIsLoading(true);
+
+      // Build order items from cart
+      const items = Object.entries(cartItems).map(([productId, quantity]) => {
+        const product = products.find(p => p._id === productId);
+        if (!product) return null;
+
+        return {
+          productId: product._id,
+          farmerId: product.farmerId,
+          productName: product.name,
+          quantity,
+          unit: product.unit,
+          pricePerUnit: product.price,
+          totalPrice: product.price * quantity,
+        };
+      }).filter(Boolean);
+
+      // Create order
+      const response: any = await apiClient.createOrder({
+        customerId: user.id,
+        customerType: 'restaurant',
+        items,
+        totalAmount: cartTotal,
+        deliveryAddress: {
+          street: '123 Restaurant St',
+          city: 'Your City',
+          state: 'State',
+          zipCode: '12345',
+          country: 'USA',
+        },
+        notes: 'Order placed via browse page',
+      });
+
+      if (response.success) {
+        // Clear cart
+        setCartItems({});
+
+        // Show success message (you could use a toast library here)
+        alert(`Order #${response.order?.orderNumber || 'created'} placed successfully!`);
+
+        // Redirect to orders page
+        router.push('/restaurant/orders');
+      }
+    } catch (err: any) {
+      console.error('Checkout error:', err);
+      setError(err.message || 'Failed to place order');
+      alert('Failed to place order. Please try again.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   return (
     <div className="p-8">
@@ -368,8 +293,20 @@ export default function BrowseProductsPage() {
                         <span>Total:</span>
                         <span className="text-green-600">${cartTotal.toFixed(2)}</span>
                       </div>
-                      <Button className="w-full" size="lg">
-                        Proceed to Checkout
+                      <Button
+                        className="w-full"
+                        size="lg"
+                        onClick={handleCheckout}
+                        disabled={isLoading}
+                      >
+                        {isLoading ? (
+                          <>
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            Processing...
+                          </>
+                        ) : (
+                          'Proceed to Checkout'
+                        )}
                       </Button>
                     </div>
                   </>
@@ -435,117 +372,133 @@ export default function BrowseProductsPage() {
 
         {/* Products Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-          {filteredProducts.map((product) => (
-            <Card key={product.id} className="hover:shadow-lg transition-shadow">
-              <CardContent className="p-0">
-                {/* Product Image */}
-                <div className="relative bg-gradient-to-br from-green-50 to-emerald-50 p-8 rounded-t-lg">
-                  <div className="text-6xl text-center">{product.image}</div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className={`absolute top-2 right-2 h-8 w-8 p-0 ${
-                      favorites.has(product.id) ? 'text-red-500' : 'text-gray-400'
-                    }`}
-                    onClick={() => toggleFavorite(product.id)}
-                  >
-                    <Heart
-                      className={`h-5 w-5 ${favorites.has(product.id) ? 'fill-current' : ''}`}
-                    />
-                  </Button>
-                </div>
-
-                <div className="p-4 space-y-3">
-                  {/* Product Info */}
-                  <div>
-                    <h3 className="font-semibold text-lg text-gray-900">{product.name}</h3>
-                    <p className="text-sm text-gray-500">{product.farm}</p>
-                  </div>
-
-                  {/* Rating & Distance */}
-                  <div className="flex items-center justify-between text-sm">
-                    <div className="flex items-center gap-1">
-                      <Star className="h-4 w-4 fill-yellow-400 text-yellow-400" />
-                      <span className="font-medium">{product.rating}</span>
-                      <span className="text-gray-400">({product.reviews})</span>
-                    </div>
-                    <div className="flex items-center gap-1 text-gray-500">
-                      <MapPin className="h-3 w-3" />
-                      <span>{product.distance} mi</span>
-                    </div>
-                  </div>
-
-                  {/* Certifications */}
-                  <div className="flex flex-wrap gap-1">
-                    {product.certifications.map((cert) => (
-                      <Badge key={cert} variant="secondary" className="text-xs">
-                        <Check className="h-3 w-3 mr-1" />
-                        {cert}
-                      </Badge>
-                    ))}
-                  </div>
-
-                  {/* Description */}
-                  <p className="text-sm text-gray-600 line-clamp-2">{product.description}</p>
-
-                  {/* Price & Stock */}
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="text-2xl font-bold text-green-600">
-                        ${product.price}
-                        <span className="text-sm text-gray-500">/{product.unit}</span>
-                      </div>
-                      <p className="text-xs text-gray-500">
-                        {product.stock} {product.unit} available
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Add to Cart */}
-                  {cartItems[product.id] ? (
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="flex-1"
-                        onClick={() => removeFromCart(product.id)}
-                      >
-                        <Minus className="h-4 w-4" />
-                      </Button>
-                      <span className="px-4 font-medium">{cartItems[product.id]}</span>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="flex-1"
-                        onClick={() => addToCart(product.id)}
-                      >
-                        <Plus className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  ) : (
-                    <Button
-                      className="w-full gap-2"
-                      onClick={() => addToCart(product.id)}
-                    >
-                      <ShoppingCart className="h-4 w-4" />
-                      Add to Cart
-                    </Button>
-                  )}
-                </div>
+          {isLoading ? (
+            <div className="col-span-full flex justify-center items-center py-12">
+              <Loader2 className="h-8 w-8 animate-spin text-green-600" />
+              <span className="ml-2 text-gray-600">Loading products...</span>
+            </div>
+          ) : filteredProducts.length === 0 ? (
+            <Card className="col-span-full">
+              <CardContent className="py-12 text-center">
+                <Search className="h-12 w-12 text-gray-400 mx-auto mb-4" />
+                <h3 className="text-lg font-medium text-gray-900 mb-2">No products found</h3>
+                <p className="text-gray-500">Try adjusting your search or filters</p>
+                {error && <p className="text-sm text-red-600 mt-2">{error}</p>}
               </CardContent>
             </Card>
-          ))}
-        </div>
+          ) : (
+            filteredProducts.map((product) => {
+              const emoji = product.category === 'vegetables' ? '🥬' :
+                           product.category === 'fruits' ? '🍎' :
+                           product.category === 'herbs' ? '🌿' :
+                           product.category === 'dairy' ? '🥛' : '🌾';
 
-        {filteredProducts.length === 0 && (
-          <Card>
-            <CardContent className="py-12 text-center">
-              <Search className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-              <h3 className="text-lg font-medium text-gray-900 mb-2">No products found</h3>
-              <p className="text-gray-500">Try adjusting your search or filters</p>
-            </CardContent>
-          </Card>
-        )}
+              return (
+                <Card key={product._id} className="hover:shadow-lg transition-shadow">
+                  <CardContent className="p-0">
+                    {/* Product Image */}
+                    <div className="relative bg-gradient-to-br from-green-50 to-emerald-50 p-8 rounded-t-lg">
+                      <div className="text-6xl text-center">{emoji}</div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className={`absolute top-2 right-2 h-8 w-8 p-0 ${
+                          favorites.has(product._id) ? 'text-red-500' : 'text-gray-400'
+                        }`}
+                        onClick={() => toggleFavorite(product._id)}
+                      >
+                        <Heart
+                          className={`h-5 w-5 ${favorites.has(product._id) ? 'fill-current' : ''}`}
+                        />
+                      </Button>
+                    </div>
+
+                    <div className="p-4 space-y-3">
+                      {/* Product Info */}
+                      <div>
+                        <h3 className="font-semibold text-lg text-gray-900">{product.name}</h3>
+                        <p className="text-sm text-gray-500">
+                          {product.farmerName || `Farmer ${product.farmerId.slice(0, 8)}`}
+                        </p>
+                      </div>
+
+                      {/* Quality Badge */}
+                      <div className="flex items-center gap-2">
+                        <Badge variant="secondary" className="text-xs">
+                          Grade {product.qualityGrade}
+                        </Badge>
+                        <Badge variant="outline" className="text-xs capitalize">
+                          {product.category}
+                        </Badge>
+                      </div>
+
+                      {/* Certifications */}
+                      {product.certifications && product.certifications.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {product.certifications.map((cert) => (
+                            <Badge key={cert} variant="secondary" className="text-xs">
+                              <Check className="h-3 w-3 mr-1" />
+                              {cert}
+                            </Badge>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Description */}
+                      {product.description && (
+                        <p className="text-sm text-gray-600 line-clamp-2">{product.description}</p>
+                      )}
+
+                      {/* Price & Stock */}
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="text-2xl font-bold text-green-600">
+                            ${product.price.toFixed(2)}
+                            <span className="text-sm text-gray-500">/{product.unit}</span>
+                          </div>
+                          <p className="text-xs text-gray-500">
+                            {product.stockQuantity} {product.unit} available
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Add to Cart */}
+                      {cartItems[product._id] ? (
+                        <div className="flex items-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="flex-1"
+                            onClick={() => removeFromCart(product._id)}
+                          >
+                            <Minus className="h-4 w-4" />
+                          </Button>
+                          <span className="px-4 font-medium">{cartItems[product._id]}</span>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="flex-1"
+                            onClick={() => addToCart(product._id)}
+                          >
+                            <Plus className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      ) : (
+                        <Button
+                          className="w-full gap-2"
+                          onClick={() => addToCart(product._id)}
+                        >
+                          <ShoppingCart className="h-4 w-4" />
+                          Add to Cart
+                        </Button>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })
+          )}
+        </div>
       </div>
     </div>
   );

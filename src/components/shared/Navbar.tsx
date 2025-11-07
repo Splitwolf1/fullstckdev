@@ -1,6 +1,6 @@
 'use client';
 
-import { Bell, Search, Settings, User, LogOut, MessageSquare } from 'lucide-react';
+import { Search, Settings, User, LogOut, MessageSquare } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -11,16 +11,24 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import NotificationDropdown from './NotificationDropdown';
+import { useRouter } from 'next/navigation';
+import { auth } from '@/lib/auth';
 
 interface NavbarProps {
   userRole: 'farmer' | 'restaurant' | 'distributor' | 'inspector';
   userName: string;
-  notificationCount?: number;
 }
 
-export default function Navbar({ userRole, userName, notificationCount = 3 }: NavbarProps) {
+export default function Navbar({ userRole, userName }: NavbarProps) {
+  const router = useRouter();
+
+  const handleLogout = () => {
+    auth.logout();
+    router.push('/login');
+  };
+
   const getRoleEmoji = (role: string) => {
     switch (role) {
       case 'farmer':
@@ -79,78 +87,8 @@ export default function Navbar({ userRole, userName, notificationCount = 3 }: Na
               <MessageSquare className="h-5 w-5" />
             </Button>
 
-            {/* Notifications */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="relative">
-                  <Bell className="h-5 w-5" />
-                  {notificationCount > 0 && (
-                    <Badge
-                      variant="destructive"
-                      className="absolute -top-1 -right-1 h-5 w-5 flex items-center justify-center p-0 text-xs"
-                    >
-                      {notificationCount}
-                    </Badge>
-                  )}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-80">
-                <DropdownMenuLabel>Notifications</DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                <div className="max-h-96 overflow-y-auto">
-                  <div className="p-3 hover:bg-gray-50 cursor-pointer">
-                    <div className="flex gap-3">
-                      <div className="h-8 w-8 rounded-full bg-green-100 flex items-center justify-center flex-shrink-0">
-                        <span className="text-sm">✅</span>
-                      </div>
-                      <div className="flex-1">
-                        <p className="text-sm font-medium text-gray-900">Order Confirmed</p>
-                        <p className="text-xs text-gray-500 mt-1">
-                          Your order #ORD-1234 has been confirmed
-                        </p>
-                        <p className="text-xs text-gray-400 mt-1">5 minutes ago</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="p-3 hover:bg-gray-50 cursor-pointer">
-                    <div className="flex gap-3">
-                      <div className="h-8 w-8 rounded-full bg-blue-100 flex items-center justify-center flex-shrink-0">
-                        <span className="text-sm">🚚</span>
-                      </div>
-                      <div className="flex-1">
-                        <p className="text-sm font-medium text-gray-900">Delivery In Transit</p>
-                        <p className="text-xs text-gray-500 mt-1">
-                          Your delivery is on the way. ETA: 30 min
-                        </p>
-                        <p className="text-xs text-gray-400 mt-1">1 hour ago</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="p-3 hover:bg-gray-50 cursor-pointer">
-                    <div className="flex gap-3">
-                      <div className="h-8 w-8 rounded-full bg-orange-100 flex items-center justify-center flex-shrink-0">
-                        <span className="text-sm">⚠️</span>
-                      </div>
-                      <div className="flex-1">
-                        <p className="text-sm font-medium text-gray-900">Low Stock Alert</p>
-                        <p className="text-xs text-gray-500 mt-1">
-                          Organic Tomatoes are running low (5 lbs left)
-                        </p>
-                        <p className="text-xs text-gray-400 mt-1">2 hours ago</p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <DropdownMenuSeparator />
-                <div className="p-2">
-                  <Button variant="ghost" className="w-full text-sm">
-                    View All Notifications
-                  </Button>
-                </div>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            {/* Real-Time Notifications */}
+            <NotificationDropdown />
 
             {/* Profile Menu */}
             <DropdownMenu>
@@ -180,7 +118,10 @@ export default function Navbar({ userRole, userName, notificationCount = 3 }: Na
                   <span>Settings</span>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem className="text-red-600 focus:text-red-600">
+                <DropdownMenuItem
+                  className="text-red-600 focus:text-red-600"
+                  onClick={handleLogout}
+                >
                   <LogOut className="mr-2 h-4 w-4" />
                   <span>Logout</span>
                 </DropdownMenuItem>

@@ -9,7 +9,7 @@ export default function FarmerLayout({
 }) {
   return (
     <div className="min-h-screen bg-gray-50">
-      <Navbar userRole="farmer" userName="Green Valley Farm" notificationCount={5} />
+      <Navbar userRole="farmer" userName="Green Valley Farm" />
       <Sidebar userRole="farmer" />
       <main className="pl-64 pt-16">
         {children}

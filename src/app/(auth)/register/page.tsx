@@ -11,6 +11,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Progress } from '@/components/ui/progress';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { auth, type UserRole } from '@/lib/auth';
+import { GoogleOAuthProvider, GoogleLogin } from '@react-oauth/google';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -125,6 +126,66 @@ export default function RegisterPage() {
     }
   };
 
+  const handleGoogleSuccess = async (credentialResponse: any) => {
+    if (!role) {
+      setError('Please select a role first');
+      return;
+    }
+
+    setIsLoading(true);
+    setError('');
+
+    try {
+      // Send Google token to backend for registration
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/auth/google-register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: credentialResponse.credential,
+          role,
+          // Include any additional role-specific data from formData if available
+          businessName: formData.businessName,
+          location: formData.location,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (data.success && data.user) {
+        // Store user data locally
+        const user = {
+          id: data.user.id,
+          email: data.user.email,
+          name: data.user.profile
+            ? `${data.user.profile.firstName} ${data.user.profile.lastName}`
+            : data.user.email,
+          role: data.user.role,
+          profile: data.user.profile,
+        };
+
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('user-role', user.role);
+          localStorage.setItem('user-data', JSON.stringify(user));
+          localStorage.setItem('user', JSON.stringify(data.user));
+          localStorage.setItem('auth-token', data.token);
+          document.cookie = `user-role=${user.role}; path=/; max-age=604800`;
+        }
+
+        router.push(`/${user.role}`);
+      } else {
+        throw new Error(data.message || 'Google registration failed');
+      }
+    } catch (err: any) {
+      console.error('Google registration error:', err);
+      setError(err.message || 'Google registration failed. Please try again.');
+      setIsLoading(false);
+    }
+  };
+
+  const handleGoogleError = () => {
+    setError('Google registration failed. Please try again.');
+  };
+
   const getRoleInfo = (selectedRole: string) => {
     const roleData: Record<string, { icon: string; title: string; description: string }> = {
       farmer: {
@@ -151,9 +212,12 @@ export default function RegisterPage() {
     return roleData[selectedRole] || roleData.farmer;
   };
 
+  const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-green-50 via-emerald-50 to-teal-50 flex items-center justify-center p-4">
-      <div className="w-full max-w-2xl">
+    <GoogleOAuthProvider clientId={googleClientId || ''}>
+      <div className="min-h-screen bg-gradient-to-br from-green-50 via-emerald-50 to-teal-50 flex items-center justify-center p-4">
+        <div className="w-full max-w-2xl">
         <Card className="shadow-xl">
           <CardHeader className="text-center pb-4">
             <div className="text-4xl mb-2">🌾</div>
@@ -210,6 +274,31 @@ export default function RegisterPage() {
                       );
                     })}
                   </div>
+
+                  {role && (
+                    <>
+                      <div className="relative">
+                        <div className="absolute inset-0 flex items-center">
+                          <span className="w-full border-t" />
+                        </div>
+                        <div className="relative flex justify-center text-xs uppercase">
+                          <span className="bg-white px-2 text-gray-500">Or continue with</span>
+                        </div>
+                      </div>
+
+                      <div className="flex justify-center">
+                        <GoogleLogin
+                          onSuccess={handleGoogleSuccess}
+                          onError={handleGoogleError}
+                          useOneTap
+                          text="signup_with"
+                          shape="rectangular"
+                          size="large"
+                          width="100%"
+                        />
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -529,6 +618,7 @@ export default function RegisterPage() {
           </CardContent>
         </Card>
       </div>
-    </div>
+      </div>
+    </GoogleOAuthProvider>
   );
 }

@@ -9,7 +9,7 @@ export default function InspectorLayout({
 }) {
   return (
     <div className="min-h-screen bg-gray-50">
-      <Navbar userRole="inspector" userName="Health Inspector Sarah" notificationCount={6} />
+      <Navbar userRole="inspector" userName="Health Inspector Sarah" />
       <Sidebar userRole="inspector" />
       <main className="pl-64 pt-16">
         {children}

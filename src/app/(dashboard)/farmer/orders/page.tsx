@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -21,120 +21,118 @@ import {
   Calendar,
   MapPin,
   Phone,
-  Mail
+  Mail,
+  Loader2,
 } from 'lucide-react';
+import { apiClient } from '@/lib/api-client';
+import { auth } from '@/lib/auth';
+import { useRouter } from 'next/navigation';
 
-// Mock data for orders
-const mockOrders = [
-  {
-    id: 'ORD-001',
-    restaurantName: 'Fresh Bistro',
-    contact: { phone: '(555) 123-4567', email: 'orders@freshbistro.com' },
-    location: '123 Main St, Portland, OR',
-    items: [
-      { name: 'Organic Tomatoes', quantity: 15, unit: 'lbs', price: 4.5 },
-      { name: 'Fresh Lettuce', quantity: 10, unit: 'lbs', price: 3.2 },
-    ],
-    total: 99.50,
-    status: 'pending',
-    pickupDate: '2025-11-06',
-    pickupTime: '8:00 AM - 10:00 AM',
-    specialInstructions: 'Please ensure tomatoes are vine-ripened',
-    createdAt: '2025-11-05 09:30 AM',
-  },
-  {
-    id: 'ORD-002',
-    restaurantName: 'Green Leaf Restaurant',
-    contact: { phone: '(555) 234-5678', email: 'procurement@greenleaf.com' },
-    location: '456 Oak Ave, Portland, OR',
-    items: [
-      { name: 'Baby Carrots', quantity: 20, unit: 'lbs', price: 2.8 },
-      { name: 'Fresh Herbs Mix', quantity: 5, unit: 'lbs', price: 8.0 },
-      { name: 'Organic Cucumbers', quantity: 12, unit: 'lbs', price: 3.5 },
-    ],
-    total: 138.00,
-    status: 'confirmed',
-    pickupDate: '2025-11-06',
-    pickupTime: '10:00 AM - 12:00 PM',
-    specialInstructions: '',
-    createdAt: '2025-11-05 08:15 AM',
-  },
-  {
-    id: 'ORD-003',
-    restaurantName: 'Farm Table Cafe',
-    contact: { phone: '(555) 345-6789', email: 'orders@farmtable.com' },
-    location: '789 Elm St, Portland, OR',
-    items: [
-      { name: 'Sweet Peppers', quantity: 8, unit: 'lbs', price: 4.2 },
-      { name: 'Heirloom Tomatoes', quantity: 10, unit: 'lbs', price: 5.5 },
-    ],
-    total: 88.60,
-    status: 'ready',
-    pickupDate: '2025-11-05',
-    pickupTime: '2:00 PM - 4:00 PM',
-    specialInstructions: 'Will send driver Mike for pickup',
-    createdAt: '2025-11-04 03:45 PM',
-  },
-  {
-    id: 'ORD-004',
-    restaurantName: 'Urban Kitchen',
-    contact: { phone: '(555) 456-7890', email: 'supply@urbankitchen.com' },
-    location: '321 Pine Rd, Portland, OR',
-    items: [
-      { name: 'Organic Spinach', quantity: 15, unit: 'lbs', price: 4.0 },
-      { name: 'Fresh Kale', quantity: 12, unit: 'lbs', price: 3.8 },
-      { name: 'Arugula', quantity: 8, unit: 'lbs', price: 6.5 },
-    ],
-    total: 157.60,
-    status: 'completed',
-    pickupDate: '2025-11-04',
-    pickupTime: '9:00 AM - 11:00 AM',
-    specialInstructions: '',
-    createdAt: '2025-11-03 02:20 PM',
-  },
-  {
-    id: 'ORD-005',
-    restaurantName: 'Harvest Moon Grill',
-    contact: { phone: '(555) 567-8901', email: 'manager@harvestmoon.com' },
-    location: '654 Maple Dr, Portland, OR',
-    items: [
-      { name: 'Cherry Tomatoes', quantity: 10, unit: 'lbs', price: 5.0 },
-    ],
-    total: 50.00,
-    status: 'pending',
-    pickupDate: '2025-11-07',
-    pickupTime: '7:00 AM - 9:00 AM',
-    specialInstructions: 'Early pickup needed for weekend prep',
-    createdAt: '2025-11-05 10:00 AM',
-  },
-];
+interface Order {
+  _id: string;
+  orderNumber: string;
+  customerId: string;
+  customerType: string;
+  items: Array<{
+    productId: string;
+    farmerId: string;
+    productName: string;
+    quantity: number;
+    unit: string;
+    pricePerUnit: number;
+    totalPrice: number;
+  }>;
+  totalAmount: number;
+  status: string;
+  deliveryAddress: any;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 type OrderStatus = 'all' | 'pending' | 'confirmed' | 'ready' | 'completed';
 
 export default function FarmerOrdersPage() {
+  const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<OrderStatus>('all');
-  const [selectedOrder, setSelectedOrder] = useState<typeof mockOrders[0] | null>(null);
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [showDetailDialog, setShowDetailDialog] = useState(false);
   const [actionDialog, setActionDialog] = useState<'accept' | 'reject' | null>(null);
   const [actionNote, setActionNote] = useState('');
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [user, setUser] = useState<any>(null);
+
+  // Load user and orders
+  useEffect(() => {
+    const currentUser = auth.getCurrentUser();
+    if (!currentUser) {
+      router.push('/login');
+      return;
+    }
+    setUser(currentUser);
+    fetchOrders(currentUser.id);
+  }, [router]);
+
+  const fetchOrders = async (farmerId: string) => {
+    try {
+      setIsLoading(true);
+      setError('');
+
+      // Fetch orders where farmer's products are included
+      const response: any = await apiClient.getOrders({ farmerId });
+
+      if (response.success && response.orders) {
+        setOrders(response.orders);
+      } else {
+        setOrders([]);
+      }
+    } catch (err: any) {
+      console.error('Error fetching orders:', err);
+      setError('Failed to load orders');
+      setOrders([]);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleUpdateOrderStatus = async (orderId: string, newStatus: string, note?: string) => {
+    if (!user) return;
+
+    try {
+      const response: any = await apiClient.updateOrderStatus(orderId, newStatus, note);
+
+      if (response.success) {
+        // Refresh orders
+        fetchOrders(user.id);
+        setActionDialog(null);
+        setActionNote('');
+        setShowDetailDialog(false);
+      }
+    } catch (err: any) {
+      console.error('Error updating order:', err);
+      alert(err.message || 'Failed to update order');
+    }
+  };
 
   // Filter orders
-  const filteredOrders = mockOrders.filter(order => {
+  const filteredOrders = orders.filter(order => {
     const matchesSearch =
-      order.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      order.restaurantName.toLowerCase().includes(searchQuery.toLowerCase());
+      order.orderNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      order.customerId.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesStatus = statusFilter === 'all' || order.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
 
   // Count by status
   const statusCounts = {
-    all: mockOrders.length,
-    pending: mockOrders.filter(o => o.status === 'pending').length,
-    confirmed: mockOrders.filter(o => o.status === 'confirmed').length,
-    ready: mockOrders.filter(o => o.status === 'ready').length,
-    completed: mockOrders.filter(o => o.status === 'completed').length,
+    all: orders.length,
+    pending: orders.filter(o => o.status === 'pending').length,
+    confirmed: orders.filter(o => o.status === 'confirmed').length,
+    ready: orders.filter(o => o.status === 'ready').length,
+    completed: orders.filter(o => o.status === 'completed').length,
   };
 
   const getStatusBadge = (status: string) => {
@@ -152,26 +150,26 @@ export default function FarmerOrdersPage() {
     }
   };
 
-  const handleViewOrder = (order: typeof mockOrders[0]) => {
+  const handleViewOrder = (order: Order) => {
     setSelectedOrder(order);
     setShowDetailDialog(true);
   };
 
-  const handleAccept = (order: typeof mockOrders[0]) => {
+  const handleAccept = (order: Order) => {
     setSelectedOrder(order);
     setActionDialog('accept');
   };
 
-  const handleReject = (order: typeof mockOrders[0]) => {
+  const handleReject = (order: Order) => {
     setSelectedOrder(order);
     setActionDialog('reject');
   };
 
   const handleActionSubmit = () => {
-    console.log(`${actionDialog} order ${selectedOrder?.id}:`, actionNote);
-    setActionDialog(null);
-    setActionNote('');
-    setSelectedOrder(null);
+    if (!selectedOrder) return;
+
+    const newStatus = actionDialog === 'accept' ? 'confirmed' : 'cancelled';
+    handleUpdateOrderStatus(selectedOrder._id, newStatus, actionNote);
   };
 
   return (
@@ -217,7 +215,7 @@ export default function FarmerOrdersPage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-gray-900">
-              ${mockOrders.reduce((sum, o) => sum + o.total, 0).toFixed(2)}
+              ${orders.reduce((sum, o) => sum + o.totalAmount, 0).toFixed(2)}
             </div>
             <p className="text-xs text-gray-500 mt-1">All orders</p>
           </CardContent>
@@ -267,35 +265,35 @@ export default function FarmerOrdersPage() {
               </div>
             ) : (
               filteredOrders.map((order) => (
-                <Card key={order.id} className="hover:shadow-md transition-shadow">
+                <Card key={order._id} className="hover:shadow-md transition-shadow">
                   <CardContent className="p-4">
                     <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                       {/* Left: Order Info */}
                       <div className="flex-1 space-y-2">
                         <div className="flex items-center gap-3">
-                          <h3 className="font-semibold text-lg">{order.id}</h3>
+                          <h3 className="font-semibold text-lg">{order.orderNumber}</h3>
                           {getStatusBadge(order.status)}
                         </div>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm">
                           <div className="flex items-center gap-2 text-gray-600">
                             <Package className="h-4 w-4" />
-                            <span className="font-medium">{order.restaurantName}</span>
+                            <span className="font-medium">Customer {order.customerId.slice(0, 8)}...</span>
                           </div>
                           <div className="flex items-center gap-2 text-gray-600">
                             <Calendar className="h-4 w-4" />
-                            <span>{order.pickupDate} • {order.pickupTime}</span>
+                            <span>{new Date(order.createdAt).toLocaleDateString()}</span>
                           </div>
                           <div className="flex items-center gap-2 text-gray-600">
                             <DollarSign className="h-4 w-4" />
-                            <span className="font-semibold">${order.total.toFixed(2)}</span>
+                            <span className="font-semibold">${order.totalAmount.toFixed(2)}</span>
                           </div>
                           <div className="flex items-center gap-2 text-gray-600">
                             <Clock className="h-4 w-4" />
-                            <span>Ordered {order.createdAt}</span>
+                            <span>Ordered {new Date(order.createdAt).toLocaleTimeString()}</span>
                           </div>
                         </div>
                         <div className="text-sm text-gray-500">
-                          {order.items.length} item{order.items.length !== 1 ? 's' : ''}: {order.items.map(i => `${i.quantity} ${i.unit} ${i.name}`).join(', ')}
+                          {order.items.length} item{order.items.length !== 1 ? 's' : ''}: {order.items.map(i => `${i.quantity} ${i.unit} ${i.productName}`).join(', ')}
                         </div>
                       </div>
 
@@ -343,7 +341,7 @@ export default function FarmerOrdersPage() {
       <Dialog open={showDetailDialog} onOpenChange={setShowDetailDialog}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Order Details - {selectedOrder?.id}</DialogTitle>
+            <DialogTitle>Order Details - {selectedOrder?.orderNumber}</DialogTitle>
             <DialogDescription>Complete order information and customer details</DialogDescription>
           </DialogHeader>
           {selectedOrder && (
@@ -357,24 +355,13 @@ export default function FarmerOrdersPage() {
               {/* Customer Info */}
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="text-sm font-medium text-gray-700">Restaurant</label>
-                  <p className="mt-1 text-gray-900">{selectedOrder.restaurantName}</p>
+                  <label className="text-sm font-medium text-gray-700">Customer</label>
+                  <p className="mt-1 text-gray-900">{selectedOrder.customerType}</p>
+                  <p className="text-xs text-gray-500">{selectedOrder.customerId.slice(0, 12)}...</p>
                 </div>
                 <div>
                   <label className="text-sm font-medium text-gray-700">Order Date</label>
-                  <p className="mt-1 text-gray-900">{selectedOrder.createdAt}</p>
-                </div>
-              </div>
-
-              {/* Contact */}
-              <div className="grid grid-cols-2 gap-4">
-                <div className="flex items-center gap-2 text-sm">
-                  <Phone className="h-4 w-4 text-gray-500" />
-                  <span>{selectedOrder.contact.phone}</span>
-                </div>
-                <div className="flex items-center gap-2 text-sm">
-                  <Mail className="h-4 w-4 text-gray-500" />
-                  <span>{selectedOrder.contact.email}</span>
+                  <p className="mt-1 text-gray-900">{new Date(selectedOrder.createdAt).toLocaleString()}</p>
                 </div>
               </div>
 
@@ -382,21 +369,11 @@ export default function FarmerOrdersPage() {
               <div>
                 <label className="text-sm font-medium text-gray-700 flex items-center gap-2">
                   <MapPin className="h-4 w-4" />
-                  Pickup Location
+                  Delivery Location
                 </label>
-                <p className="mt-1 text-gray-900">{selectedOrder.location}</p>
-              </div>
-
-              {/* Pickup Schedule */}
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-sm font-medium text-gray-700">Pickup Date</label>
-                  <p className="mt-1 text-gray-900">{selectedOrder.pickupDate}</p>
-                </div>
-                <div>
-                  <label className="text-sm font-medium text-gray-700">Pickup Time</label>
-                  <p className="mt-1 text-gray-900">{selectedOrder.pickupTime}</p>
-                </div>
+                <p className="mt-1 text-gray-900">
+                  {selectedOrder.deliveryAddress?.street}, {selectedOrder.deliveryAddress?.city}, {selectedOrder.deliveryAddress?.state} {selectedOrder.deliveryAddress?.zipCode}
+                </p>
               </div>
 
               {/* Items */}
@@ -406,25 +383,25 @@ export default function FarmerOrdersPage() {
                   {selectedOrder.items.map((item, idx) => (
                     <div key={idx} className="p-3 flex justify-between items-center">
                       <div>
-                        <p className="font-medium">{item.name}</p>
-                        <p className="text-sm text-gray-500">{item.quantity} {item.unit} @ ${item.price}/{item.unit}</p>
+                        <p className="font-medium">{item.productName}</p>
+                        <p className="text-sm text-gray-500">{item.quantity} {item.unit} @ ${item.pricePerUnit}/{item.unit}</p>
                       </div>
-                      <p className="font-semibold">${(item.quantity * item.price).toFixed(2)}</p>
+                      <p className="font-semibold">${item.totalPrice.toFixed(2)}</p>
                     </div>
                   ))}
                   <div className="p-3 flex justify-between items-center bg-gray-50 font-semibold">
                     <span>Total</span>
-                    <span className="text-lg">${selectedOrder.total.toFixed(2)}</span>
+                    <span className="text-lg">${selectedOrder.totalAmount.toFixed(2)}</span>
                   </div>
                 </div>
               </div>
 
-              {/* Special Instructions */}
-              {selectedOrder.specialInstructions && (
+              {/* Notes */}
+              {selectedOrder.notes && (
                 <div>
-                  <label className="text-sm font-medium text-gray-700">Special Instructions</label>
+                  <label className="text-sm font-medium text-gray-700">Notes</label>
                   <p className="mt-1 text-gray-900 bg-yellow-50 p-3 rounded border border-yellow-200">
-                    {selectedOrder.specialInstructions}
+                    {selectedOrder.notes}
                   </p>
                 </div>
               )}
@@ -457,7 +434,7 @@ export default function FarmerOrdersPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {actionDialog === 'accept' ? 'Accept Order' : 'Reject Order'} - {selectedOrder?.id}
+              {actionDialog === 'accept' ? 'Accept Order' : 'Reject Order'} - {selectedOrder?.orderNumber}
             </DialogTitle>
             <DialogDescription>
               {actionDialog === 'accept'

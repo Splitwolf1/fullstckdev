@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -18,125 +18,90 @@ import {
   CheckCircle,
   Truck,
   Download,
-  MessageSquare
+  MessageSquare,
+  Loader2,
 } from 'lucide-react';
+import { apiClient } from '@/lib/api-client';
+import { auth } from '@/lib/auth';
+import { useRouter } from 'next/navigation';
 
-// Mock order data
-const mockOrders = [
-  {
-    id: 'ORD-2401',
-    farmName: 'Green Valley Farm',
-    date: '2025-11-05',
-    status: 'in_transit',
-    items: [
-      { name: 'Organic Tomatoes', quantity: 15, unit: 'lbs', price: 4.5 },
-      { name: 'Fresh Lettuce', quantity: 10, unit: 'lbs', price: 3.2 },
-    ],
-    subtotal: 99.50,
-    deliveryFee: 8.50,
-    total: 108.00,
-    deliveryDate: '2025-11-06',
-    deliveryTime: '10:00 AM - 12:00 PM',
-    driver: 'John Smith',
-    driverPhone: '(555) 123-4567',
-    eta: '45 mins',
-  },
-  {
-    id: 'ORD-2402',
-    farmName: 'Sunny Acres',
-    date: '2025-11-05',
-    status: 'confirmed',
-    items: [
-      { name: 'Baby Carrots', quantity: 20, unit: 'lbs', price: 2.8 },
-      { name: 'Sweet Peppers', quantity: 8, unit: 'lbs', price: 4.2 },
-    ],
-    subtotal: 89.60,
-    deliveryFee: 8.50,
-    total: 98.10,
-    deliveryDate: '2025-11-07',
-    deliveryTime: '8:00 AM - 10:00 AM',
-    driver: null,
-    driverPhone: null,
-    eta: null,
-  },
-  {
-    id: 'ORD-2403',
-    farmName: 'Harvest Hill Farm',
-    date: '2025-11-04',
-    status: 'delivered',
-    items: [
-      { name: 'Organic Spinach', quantity: 12, unit: 'lbs', price: 4.0 },
-      { name: 'Fresh Kale', quantity: 8, unit: 'lbs', price: 3.8 },
-    ],
-    subtotal: 78.40,
-    deliveryFee: 8.50,
-    total: 86.90,
-    deliveryDate: '2025-11-04',
-    deliveryTime: '2:00 PM - 4:00 PM',
-    driver: 'Sarah Johnson',
-    driverPhone: '(555) 234-5678',
-    eta: null,
-  },
-  {
-    id: 'ORD-2404',
-    farmName: 'Green Valley Farm',
-    date: '2025-11-03',
-    status: 'delivered',
-    items: [
-      { name: 'Cherry Tomatoes', quantity: 10, unit: 'lbs', price: 5.0 },
-      { name: 'Fresh Herbs Mix', quantity: 3, unit: 'lbs', price: 8.0 },
-    ],
-    subtotal: 74.00,
-    deliveryFee: 8.50,
-    total: 82.50,
-    deliveryDate: '2025-11-03',
-    deliveryTime: '10:00 AM - 12:00 PM',
-    driver: 'Mike Davis',
-    driverPhone: '(555) 345-6789',
-    eta: null,
-  },
-  {
-    id: 'ORD-2405',
-    farmName: 'Organic Meadows',
-    date: '2025-11-02',
-    status: 'cancelled',
-    items: [
-      { name: 'Heirloom Tomatoes', quantity: 15, unit: 'lbs', price: 5.5 },
-    ],
-    subtotal: 82.50,
-    deliveryFee: 8.50,
-    total: 91.00,
-    deliveryDate: '2025-11-03',
-    deliveryTime: '1:00 PM - 3:00 PM',
-    driver: null,
-    driverPhone: null,
-    eta: null,
-    cancellationReason: 'Product unavailable from farm',
-  },
-];
+interface Order {
+  _id: string;
+  orderNumber: string;
+  customerId: string;
+  customerType: string;
+  items: Array<{
+    productId: string;
+    farmerId: string;
+    productName: string;
+    quantity: number;
+    unit: string;
+    pricePerUnit: number;
+    totalPrice: number;
+  }>;
+  totalAmount: number;
+  status: string;
+  deliveryAddress: any;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 type OrderStatus = 'all' | 'confirmed' | 'in_transit' | 'delivered' | 'cancelled';
 
 export default function RestaurantOrdersPage() {
+  const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<OrderStatus>('all');
-  const [selectedOrder, setSelectedOrder] = useState<typeof mockOrders[0] | null>(null);
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [showDetailDialog, setShowDetailDialog] = useState(false);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const filteredOrders = mockOrders.filter(order => {
+  // Load orders on mount
+  useEffect(() => {
+    const currentUser = auth.getCurrentUser();
+    if (!currentUser) {
+      router.push('/login');
+      return;
+    }
+    fetchOrders(currentUser.id);
+  }, [router]);
+
+  const fetchOrders = async (customerId: string) => {
+    try {
+      setIsLoading(true);
+      setError('');
+      const response: any = await apiClient.getOrders({ customerId });
+
+      if (response.success && response.orders) {
+        setOrders(response.orders);
+      } else {
+        setOrders([]);
+      }
+    } catch (err: any) {
+      console.error('Error fetching orders:', err);
+      setError('Failed to load orders');
+      setOrders([]);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const filteredOrders = orders.filter(order => {
     const matchesSearch =
-      order.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      order.farmName.toLowerCase().includes(searchQuery.toLowerCase());
+      order.orderNumber.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesStatus = statusFilter === 'all' || order.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
 
   const statusCounts = {
-    all: mockOrders.length,
-    confirmed: mockOrders.filter(o => o.status === 'confirmed').length,
-    in_transit: mockOrders.filter(o => o.status === 'in_transit').length,
-    delivered: mockOrders.filter(o => o.status === 'delivered').length,
-    cancelled: mockOrders.filter(o => o.status === 'cancelled').length,
+    all: orders.length,
+    confirmed: orders.filter(o => o.status === 'confirmed').length,
+    in_transit: orders.filter(o => o.status === 'in_transit').length,
+    delivered: orders.filter(o => o.status === 'delivered').length,
+    cancelled: orders.filter(o => o.status === 'cancelled').length,
   };
 
   const getStatusBadge = (status: string) => {
@@ -169,7 +134,7 @@ export default function RestaurantOrdersPage() {
     }
   };
 
-  const handleViewOrder = (order: typeof mockOrders[0]) => {
+  const handleViewOrder = (order: Order) => {
     setSelectedOrder(order);
     setShowDetailDialog(true);
   };
@@ -216,7 +181,7 @@ export default function RestaurantOrdersPage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-gray-900">
-              ${mockOrders.filter(o => o.status !== 'cancelled').reduce((sum, o) => sum + o.total, 0).toFixed(2)}
+              ${orders.filter(o => o.status !== 'cancelled').reduce((sum, o) => sum + o.totalAmount, 0).toFixed(2)}
             </div>
             <p className="text-xs text-gray-500 mt-1">All orders</p>
           </CardContent>
@@ -258,17 +223,23 @@ export default function RestaurantOrdersPage() {
         </TabsList>
 
         <TabsContent value={statusFilter} className="mt-6 space-y-4">
-          {filteredOrders.length === 0 ? (
+          {isLoading ? (
+            <div className="flex justify-center items-center py-12">
+              <Loader2 className="h-8 w-8 animate-spin text-green-600" />
+              <span className="ml-2 text-gray-600">Loading orders...</span>
+            </div>
+          ) : filteredOrders.length === 0 ? (
             <Card>
               <CardContent className="text-center py-12">
                 <Package className="h-12 w-12 text-gray-300 mx-auto mb-3" />
                 <h3 className="text-lg font-medium text-gray-900">No orders found</h3>
                 <p className="text-gray-500 mt-1">Try adjusting your search or filters</p>
+                {error && <p className="text-sm text-red-600 mt-2">{error}</p>}
               </CardContent>
             </Card>
           ) : (
             filteredOrders.map((order) => (
-              <Card key={order.id} className="hover:shadow-md transition-shadow">
+              <Card key={order._id} className="hover:shadow-md transition-shadow">
                 <CardContent className="p-6">
                   <div className="flex flex-col lg:flex-row lg:items-start gap-6">
                     {/* Status Icon */}
@@ -280,8 +251,8 @@ export default function RestaurantOrdersPage() {
                     <div className="flex-1 space-y-3">
                       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                         <div>
-                          <h3 className="font-semibold text-lg">{order.id}</h3>
-                          <p className="text-sm text-gray-500">{order.farmName}</p>
+                          <h3 className="font-semibold text-lg">{order.orderNumber}</h3>
+                          <p className="text-sm text-gray-500">Order #{order._id.slice(0, 8)}</p>
                         </div>
                         {getStatusBadge(order.status)}
                       </div>
@@ -289,37 +260,17 @@ export default function RestaurantOrdersPage() {
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm">
                         <div className="flex items-center gap-2 text-gray-600">
                           <Calendar className="h-4 w-4" />
-                          <span>Ordered: {order.date}</span>
-                        </div>
-                        <div className="flex items-center gap-2 text-gray-600">
-                          <Clock className="h-4 w-4" />
-                          <span>Delivery: {order.deliveryDate} • {order.deliveryTime}</span>
+                          <span>Ordered: {new Date(order.createdAt).toLocaleDateString()}</span>
                         </div>
                         <div className="flex items-center gap-2 text-gray-600">
                           <DollarSign className="h-4 w-4" />
-                          <span className="font-semibold">${order.total.toFixed(2)}</span>
+                          <span className="font-semibold">${order.totalAmount.toFixed(2)}</span>
                         </div>
-                        {order.eta && (
-                          <div className="flex items-center gap-2 text-gray-600">
-                            <Truck className="h-4 w-4" />
-                            <span>ETA: {order.eta}</span>
-                          </div>
-                        )}
                       </div>
 
                       <div className="text-sm text-gray-500">
-                        {order.items.length} item{order.items.length !== 1 ? 's' : ''}: {order.items.map(i => `${i.quantity} ${i.unit} ${i.name}`).join(', ')}
+                        {order.items.length} item{order.items.length !== 1 ? 's' : ''}: {order.items.map(i => `${i.quantity} ${i.unit} ${i.productName}`).join(', ')}
                       </div>
-
-                      {order.status === 'cancelled' && order.cancellationReason && (
-                        <div className="bg-red-50 p-3 rounded-lg flex items-start gap-2">
-                          <XCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
-                          <div>
-                            <p className="text-sm font-medium text-red-800">Cancelled</p>
-                            <p className="text-sm text-red-700">{order.cancellationReason}</p>
-                          </div>
-                        </div>
-                      )}
                     </div>
 
                     {/* Actions */}
@@ -328,12 +279,6 @@ export default function RestaurantOrdersPage() {
                         <Eye className="h-4 w-4 mr-2" />
                         View Details
                       </Button>
-                      {order.status === 'in_transit' && (
-                        <Button size="sm" variant="outline">
-                          <MessageSquare className="h-4 w-4 mr-2" />
-                          Contact Driver
-                        </Button>
-                      )}
                       {order.status === 'delivered' && (
                         <Button size="sm" variant="outline">
                           <Download className="h-4 w-4 mr-2" />
@@ -353,7 +298,7 @@ export default function RestaurantOrdersPage() {
       <Dialog open={showDetailDialog} onOpenChange={setShowDetailDialog}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Order Details - {selectedOrder?.id}</DialogTitle>
+            <DialogTitle>Order Details - {selectedOrder?.orderNumber}</DialogTitle>
             <DialogDescription>Complete order information</DialogDescription>
           </DialogHeader>
           {selectedOrder && (
@@ -364,48 +309,27 @@ export default function RestaurantOrdersPage() {
                   <label className="text-sm font-medium text-gray-700">Status</label>
                   <div className="mt-1">{getStatusBadge(selectedOrder.status)}</div>
                 </div>
-                {selectedOrder.eta && (
-                  <div className="text-right">
-                    <label className="text-sm font-medium text-gray-700">ETA</label>
-                    <p className="text-lg font-bold text-gray-900 mt-1">{selectedOrder.eta}</p>
-                  </div>
-                )}
               </div>
 
-              {/* Farm & Dates */}
+              {/* Order Date */}
               <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-sm font-medium text-gray-700">Farm</label>
-                  <p className="mt-1 text-gray-900">{selectedOrder.farmName}</p>
-                </div>
                 <div>
                   <label className="text-sm font-medium text-gray-700">Order Date</label>
-                  <p className="mt-1 text-gray-900">{selectedOrder.date}</p>
+                  <p className="mt-1 text-gray-900">{new Date(selectedOrder.createdAt).toLocaleString()}</p>
+                </div>
+                <div>
+                  <label className="text-sm font-medium text-gray-700">Last Updated</label>
+                  <p className="mt-1 text-gray-900">{new Date(selectedOrder.updatedAt).toLocaleString()}</p>
                 </div>
               </div>
 
-              {/* Delivery Info */}
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-sm font-medium text-gray-700">Delivery Date</label>
-                  <p className="mt-1 text-gray-900">{selectedOrder.deliveryDate}</p>
-                </div>
-                <div>
-                  <label className="text-sm font-medium text-gray-700">Delivery Window</label>
-                  <p className="mt-1 text-gray-900">{selectedOrder.deliveryTime}</p>
-                </div>
+              {/* Delivery Address */}
+              <div>
+                <label className="text-sm font-medium text-gray-700">Delivery Address</label>
+                <p className="mt-1 text-gray-900">
+                  {selectedOrder.deliveryAddress?.street}, {selectedOrder.deliveryAddress?.city}, {selectedOrder.deliveryAddress?.state} {selectedOrder.deliveryAddress?.zipCode}
+                </p>
               </div>
-
-              {/* Driver Info */}
-              {selectedOrder.driver && (
-                <div className="bg-gray-50 p-4 rounded-lg">
-                  <label className="text-sm font-medium text-gray-700">Driver Information</label>
-                  <div className="mt-2 space-y-1">
-                    <p className="text-gray-900 font-medium">{selectedOrder.driver}</p>
-                    <p className="text-sm text-gray-600">{selectedOrder.driverPhone}</p>
-                  </div>
-                </div>
-              )}
 
               {/* Items */}
               <div>
@@ -414,34 +338,26 @@ export default function RestaurantOrdersPage() {
                   {selectedOrder.items.map((item, idx) => (
                     <div key={idx} className="p-3 flex justify-between items-center">
                       <div>
-                        <p className="font-medium">{item.name}</p>
-                        <p className="text-sm text-gray-500">{item.quantity} {item.unit} @ ${item.price}/{item.unit}</p>
+                        <p className="font-medium">{item.productName}</p>
+                        <p className="text-sm text-gray-500">{item.quantity} {item.unit} @ ${item.pricePerUnit}/{item.unit}</p>
                       </div>
-                      <p className="font-semibold">${(item.quantity * item.price).toFixed(2)}</p>
+                      <p className="font-semibold">${item.totalPrice.toFixed(2)}</p>
                     </div>
                   ))}
-                  <div className="p-3 space-y-2">
-                    <div className="flex justify-between text-sm">
-                      <span className="text-gray-600">Subtotal</span>
-                      <span>${selectedOrder.subtotal.toFixed(2)}</span>
-                    </div>
-                    <div className="flex justify-between text-sm">
-                      <span className="text-gray-600">Delivery Fee</span>
-                      <span>${selectedOrder.deliveryFee.toFixed(2)}</span>
-                    </div>
-                    <div className="flex justify-between font-semibold text-lg pt-2 border-t">
-                      <span>Total</span>
-                      <span>${selectedOrder.total.toFixed(2)}</span>
-                    </div>
+                  <div className="p-3 flex justify-between font-semibold text-lg bg-gray-50">
+                    <span>Total</span>
+                    <span>${selectedOrder.totalAmount.toFixed(2)}</span>
                   </div>
                 </div>
               </div>
 
-              {/* Cancellation Reason */}
-              {selectedOrder.status === 'cancelled' && selectedOrder.cancellationReason && (
-                <div className="bg-red-50 p-4 rounded-lg">
-                  <label className="text-sm font-medium text-red-900">Cancellation Reason</label>
-                  <p className="mt-1 text-red-800">{selectedOrder.cancellationReason}</p>
+              {/* Notes */}
+              {selectedOrder.notes && (
+                <div>
+                  <label className="text-sm font-medium text-gray-700">Order Notes</label>
+                  <p className="mt-1 text-gray-900 bg-yellow-50 p-3 rounded border border-yellow-200">
+                    {selectedOrder.notes}
+                  </p>
                 </div>
               )}
             </div>
