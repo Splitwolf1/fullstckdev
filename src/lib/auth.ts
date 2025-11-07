@@ -1,58 +1,133 @@
 // Authentication utility functions
-// In Phase 2, these will be connected to real backend APIs
+// Connected to real backend APIs (Phase 2 Complete!)
+
+import { apiClient } from './api-client';
+import { socketClient } from './socket-client';
 
 export type UserRole = 'farmer' | 'restaurant' | 'distributor' | 'inspector';
 
 export interface User {
   id: string;
   email: string;
-  name: string;
+  name?: string;
   role: UserRole;
+  profile?: {
+    firstName: string;
+    lastName: string;
+    phone?: string;
+    avatar?: string;
+  };
+  farmDetails?: any;
+  restaurantDetails?: any;
+  distributorDetails?: any;
+  inspectorDetails?: any;
 }
 
-// Mock authentication - Replace with real API calls in Phase 2
 export const auth = {
-  // Login function
-  async login(email: string, password: string, role: UserRole): Promise<User> {
-    // Simulate API call
-    await new Promise(resolve => setTimeout(resolve, 1000));
+  // Login function - Now using real backend API
+  async login(email: string, password: string, role?: UserRole): Promise<User> {
+    try {
+      const response = await apiClient.login(email, password);
 
-    // Mock user data
-    const mockUser: User = {
-      id: '1',
-      email,
-      name: getMockName(role),
-      role,
-    };
+      if (response.success && response.user) {
+        const user: User = {
+          id: response.user.id,
+          email: response.user.email,
+          name: response.user.profile
+            ? `${response.user.profile.firstName} ${response.user.profile.lastName}`
+            : response.user.email,
+          role: response.user.role,
+          profile: response.user.profile,
+          farmDetails: response.user.farmDetails,
+          restaurantDetails: response.user.restaurantDetails,
+          distributorDetails: response.user.distributorDetails,
+          inspectorDetails: response.user.inspectorDetails,
+        };
 
-    // Store auth token and user data (mock)
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('auth-token', 'mock-jwt-token');
-      localStorage.setItem('user-role', role);
-      localStorage.setItem('user-data', JSON.stringify(mockUser));
+        // Store user data
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('user-role', user.role);
+          localStorage.setItem('user-data', JSON.stringify(user));
+          localStorage.setItem('user', JSON.stringify(response.user));
 
-      // Set cookies for middleware
-      document.cookie = `auth-token=mock-jwt-token; path=/; max-age=86400`; // 1 day
-      document.cookie = `user-role=${role}; path=/; max-age=86400`;
+          // Set cookies for middleware
+          document.cookie = `user-role=${user.role}; path=/; max-age=604800`; // 7 days
+        }
+
+        // Connect to real-time notifications
+        socketClient.connect(user.id, user.role);
+
+        return user;
+      }
+
+      throw new Error(response.message || 'Login failed');
+    } catch (error: any) {
+      console.error('Login error:', error);
+      throw new Error(error.message || 'Login failed. Please try again.');
     }
+  },
 
-    return mockUser;
+  // Register function - New with backend integration
+  async register(userData: {
+    email: string;
+    password: string;
+    role: UserRole;
+    profile: {
+      firstName: string;
+      lastName: string;
+      phone?: string;
+    };
+    [key: string]: any;
+  }): Promise<User> {
+    try {
+      const response = await apiClient.register(userData);
+
+      if (response.success && response.user) {
+        const user: User = {
+          id: response.user.id,
+          email: response.user.email,
+          name: `${userData.profile.firstName} ${userData.profile.lastName}`,
+          role: response.user.role,
+          profile: response.user.profile,
+        };
+
+        // Auto-login after registration
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('user-role', user.role);
+          localStorage.setItem('user-data', JSON.stringify(user));
+          localStorage.setItem('user', JSON.stringify(response.user));
+          document.cookie = `user-role=${user.role}; path=/; max-age=604800`;
+        }
+
+        // Connect to notifications
+        socketClient.connect(user.id, user.role);
+
+        return user;
+      }
+
+      throw new Error(response.message || 'Registration failed');
+    } catch (error: any) {
+      console.error('Registration error:', error);
+      throw new Error(error.message || 'Registration failed. Please try again.');
+    }
   },
 
   // Logout function
   logout() {
+    apiClient.clearToken();
+    socketClient.disconnect();
+
     if (typeof window !== 'undefined') {
-      localStorage.removeItem('auth-token');
       localStorage.removeItem('user-role');
       localStorage.removeItem('user-data');
+      localStorage.removeItem('user');
 
       // Clear cookies
-      document.cookie = 'auth-token=; path=/; max-age=0';
       document.cookie = 'user-role=; path=/; max-age=0';
     }
   },
 
-  // Get current user
+  // Get current user from localStorage (for client-side)
   getCurrentUser(): User | null {
     if (typeof window === 'undefined') return null;
 
@@ -66,20 +141,79 @@ export const auth = {
     }
   },
 
+  // Fetch current user from backend
+  async fetchCurrentUser(): Promise<User | null> {
+    try {
+      const response = await apiClient.getCurrentUser();
+
+      if (response.success && response.user) {
+        const user: User = {
+          id: response.user.id,
+          email: response.user.email,
+          name: response.user.profile
+            ? `${response.user.profile.firstName} ${response.user.profile.lastName}`
+            : response.user.email,
+          role: response.user.role,
+          profile: response.user.profile,
+          farmDetails: response.user.farmDetails,
+          restaurantDetails: response.user.restaurantDetails,
+          distributorDetails: response.user.distributorDetails,
+          inspectorDetails: response.user.inspectorDetails,
+        };
+
+        // Update localStorage
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('user-data', JSON.stringify(user));
+        }
+
+        return user;
+      }
+
+      return null;
+    } catch (error) {
+      console.error('Fetch current user error:', error);
+      return null;
+    }
+  },
+
   // Check if user is authenticated
   isAuthenticated(): boolean {
     if (typeof window === 'undefined') return false;
     return !!localStorage.getItem('auth-token');
   },
-};
 
-// Helper function to get mock names based on role
-function getMockName(role: UserRole): string {
-  const names = {
-    farmer: 'Green Valley Farm',
-    restaurant: 'Fresh Bistro',
-    distributor: 'FastTrack Logistics',
-    inspector: 'Health Inspector Sarah',
-  };
-  return names[role];
-}
+  // Update user profile
+  async updateProfile(updates: any): Promise<User | null> {
+    try {
+      const response = await apiClient.updateProfile(updates);
+
+      if (response.success && response.user) {
+        const user: User = {
+          id: response.user.id,
+          email: response.user.email,
+          name: response.user.profile
+            ? `${response.user.profile.firstName} ${response.user.profile.lastName}`
+            : response.user.email,
+          role: response.user.role,
+          profile: response.user.profile,
+          farmDetails: response.user.farmDetails,
+          restaurantDetails: response.user.restaurantDetails,
+          distributorDetails: response.user.distributorDetails,
+          inspectorDetails: response.user.inspectorDetails,
+        };
+
+        // Update localStorage
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('user-data', JSON.stringify(user));
+        }
+
+        return user;
+      }
+
+      return null;
+    } catch (error) {
+      console.error('Update profile error:', error);
+      return null;
+    }
+  },
+};

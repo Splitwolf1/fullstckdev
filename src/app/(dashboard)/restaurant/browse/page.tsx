@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,7 +15,11 @@ import {
   Plus,
   Minus,
   Check,
+  Loader2,
 } from 'lucide-react';
+import { apiClient } from '@/lib/api-client';
+import { auth } from '@/lib/auth';
+import { useRouter } from 'next/navigation';
 import {
   Select,
   SelectContent,
@@ -33,14 +37,68 @@ import {
 } from '@/components/ui/sheet';
 import { Checkbox } from '@/components/ui/checkbox';
 
+interface Product {
+  _id: string;
+  name: string;
+  category: string;
+  stockQuantity: number;
+  unit: string;
+  price: number;
+  qualityGrade: string;
+  description?: string;
+  certifications?: string[];
+  farmerId: string;
+  farmerName?: string;
+  isAvailable: boolean;
+}
+
 export default function BrowseProductsPage() {
+  const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
-  const [cartItems, setCartItems] = useState<Record<number, number>>({});
-  const [favorites, setFavorites] = useState<Set<number>>(new Set([1, 3]));
+  const [cartItems, setCartItems] = useState<Record<string, number>>({});
+  const [favorites, setFavorites] = useState<Set<string>>(new Set());
+  const [products, setProducts] = useState<Product[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  // Mock products data
-  const products = [
+  // Load products on mount
+  useEffect(() => {
+    const currentUser = auth.getCurrentUser();
+    if (!currentUser) {
+      router.push('/login');
+      return;
+    }
+    fetchProducts();
+  }, [router]);
+
+  const fetchProducts = async () => {
+    try {
+      setIsLoading(true);
+      setError('');
+      const response: any = await apiClient.getProducts({
+        // Only fetch available products
+        limit: 100
+      });
+
+      if (response.success && response.products) {
+        // Filter for available products only
+        const availableProducts = response.products.filter((p: Product) => p.isAvailable && p.stockQuantity > 0);
+        setProducts(availableProducts);
+      } else {
+        setProducts([]);
+      }
+    } catch (err: any) {
+      console.error('Error fetching products:', err);
+      setError('Failed to load products');
+      setProducts([]);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Mock products data for backward compatibility
+  const mockProducts = [
     {
       id: 1,
       name: 'Organic Tomatoes',
@@ -179,14 +237,14 @@ export default function BrowseProductsPage() {
     },
   ];
 
-  const addToCart = (productId: number) => {
+  const addToCart = (productId: string) => {
     setCartItems(prev => ({
       ...prev,
       [productId]: (prev[productId] || 0) + 1
     }));
   };
 
-  const removeFromCart = (productId: number) => {
+  const removeFromCart = (productId: string) => {
     setCartItems(prev => {
       const newCart = { ...prev };
       if (newCart[productId] > 1) {
@@ -198,7 +256,7 @@ export default function BrowseProductsPage() {
     });
   };
 
-  const toggleFavorite = (productId: number) => {
+  const toggleFavorite = (productId: string) => {
     setFavorites(prev => {
       const newFavorites = new Set(prev);
       if (newFavorites.has(productId)) {
@@ -211,14 +269,13 @@ export default function BrowseProductsPage() {
   };
 
   const filteredProducts = products.filter(product => {
-    const matchesSearch = product.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                         product.farm.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesCategory = selectedCategory === 'all' || product.category === selectedCategory;
+    const matchesSearch = product.name.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesCategory = selectedCategory === 'all' || product.category.toLowerCase() === selectedCategory.toLowerCase();
     return matchesSearch && matchesCategory;
   });
 
   const cartTotal = Object.entries(cartItems).reduce((sum, [id, quantity]) => {
-    const product = products.find(p => p.id === parseInt(id));
+    const product = products.find(p => p._id === id);
     return sum + (product ? product.price * quantity : 0);
   }, 0);
 
@@ -264,24 +321,31 @@ export default function BrowseProductsPage() {
                   <>
                     <div className="space-y-4 max-h-[60vh] overflow-y-auto">
                       {Object.entries(cartItems).map(([id, quantity]) => {
-                        const product = products.find(p => p.id === parseInt(id));
+                        const product = products.find(p => p._id === id);
                         if (!product) return null;
+
+                        const emoji = product.category === 'vegetables' ? '🥬' :
+                                     product.category === 'fruits' ? '🍎' :
+                                     product.category === 'herbs' ? '🌿' :
+                                     product.category === 'dairy' ? '🥛' : '🌾';
 
                         return (
                           <div key={id} className="flex items-center gap-4 p-4 border rounded-lg">
-                            <div className="text-3xl">{product.image}</div>
+                            <div className="text-3xl">{emoji}</div>
                             <div className="flex-1">
                               <h4 className="font-medium">{product.name}</h4>
-                              <p className="text-sm text-gray-500">{product.farm}</p>
+                              <p className="text-sm text-gray-500">
+                                {product.farmerName || `Farmer ${product.farmerId.slice(0, 8)}`}
+                              </p>
                               <p className="text-sm font-medium text-green-600">
-                                ${product.price}/{product.unit}
+                                ${product.price.toFixed(2)}/{product.unit}
                               </p>
                             </div>
                             <div className="flex items-center gap-2">
                               <Button
                                 variant="outline"
                                 size="sm"
-                                onClick={() => removeFromCart(product.id)}
+                                onClick={() => removeFromCart(product._id)}
                               >
                                 <Minus className="h-3 w-3" />
                               </Button>
@@ -289,7 +353,7 @@ export default function BrowseProductsPage() {
                               <Button
                                 variant="outline"
                                 size="sm"
-                                onClick={() => addToCart(product.id)}
+                                onClick={() => addToCart(product._id)}
                               >
                                 <Plus className="h-3 w-3" />
                               </Button>

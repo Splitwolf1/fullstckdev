@@ -10,11 +10,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Checkbox } from '@/components/ui/checkbox';
 import { Progress } from '@/components/ui/progress';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { auth, type UserRole } from '@/lib/auth';
 
 export default function RegisterPage() {
   const router = useRouter();
   const [step, setStep] = useState(1);
-  const [role, setRole] = useState('');
+  const [role, setRole] = useState<UserRole | ''>('');
   const [formData, setFormData] = useState({
     // Step 2: Basic Info
     firstName: '',
@@ -28,11 +29,15 @@ export default function RegisterPage() {
     businessName: '',
     location: '',
     certifications: [] as string[],
+    cuisine: '',
+    fleetSize: '',
+    licenseNumber: '',
 
     // Step 4: Agreement
     termsAccepted: false,
   });
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const totalSteps = 4;
   const progress = (step / totalSteps) * 100;
@@ -52,16 +57,72 @@ export default function RegisterPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
+    setError('');
 
-    // Simulate API call
-    await new Promise(resolve => setTimeout(resolve, 1500));
+    // Validation
+    if (!role) {
+      setError('Please select a role');
+      setIsLoading(false);
+      return;
+    }
 
-    // TODO: Implement actual registration logic
-    console.log('Registration data:', { role, ...formData });
+    if (formData.password !== formData.confirmPassword) {
+      setError('Passwords do not match');
+      setIsLoading(false);
+      return;
+    }
 
-    // Redirect to login
-    router.push('/login');
-    setIsLoading(false);
+    try {
+      // Build role-specific details
+      const roleDetails: any = {};
+
+      if (role === 'farmer') {
+        roleDetails.farmDetails = {
+          farmName: formData.businessName,
+          location: { lat: 0, lng: 0 }, // TODO: Add geocoding
+          address: formData.location,
+          certifications: formData.certifications,
+        };
+      } else if (role === 'restaurant') {
+        roleDetails.restaurantDetails = {
+          businessName: formData.businessName,
+          location: { lat: 0, lng: 0 }, // TODO: Add geocoding
+          address: formData.location,
+          cuisine: [formData.cuisine],
+        };
+      } else if (role === 'distributor') {
+        roleDetails.distributorDetails = {
+          companyName: formData.businessName,
+          fleetSize: parseInt(formData.fleetSize) || 0,
+          serviceAreas: [formData.location],
+        };
+      } else if (role === 'inspector') {
+        roleDetails.inspectorDetails = {
+          licenseNumber: formData.licenseNumber,
+          jurisdiction: formData.location,
+        };
+      }
+
+      // Register user with real backend API
+      const user = await auth.register({
+        email: formData.email,
+        password: formData.password,
+        role: role as UserRole,
+        profile: {
+          firstName: formData.firstName,
+          lastName: formData.lastName,
+          phone: formData.phone,
+        },
+        ...roleDetails,
+      });
+
+      // Redirect to dashboard based on role
+      router.push(`/${user.role}`);
+    } catch (err: any) {
+      console.error('Registration error:', err);
+      setError(err.message || 'Registration failed. Please try again.');
+      setIsLoading(false);
+    }
   };
 
   const getRoleInfo = (selectedRole: string) => {
@@ -109,6 +170,13 @@ export default function RegisterPage() {
               </div>
               <Progress value={progress} className="h-2" />
             </div>
+
+            {/* Error Display */}
+            {error && (
+              <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-lg">
+                <p className="text-sm text-red-600">{error}</p>
+              </div>
+            )}
           </CardHeader>
 
           <CardContent>
@@ -122,13 +190,13 @@ export default function RegisterPage() {
                   </div>
 
                   <div className="grid grid-cols-2 gap-4">
-                    {['farmer', 'restaurant', 'distributor', 'inspector'].map((roleOption) => {
+                    {(['farmer', 'restaurant', 'distributor', 'inspector'] as UserRole[]).map((roleOption) => {
                       const info = getRoleInfo(roleOption);
                       return (
                         <button
                           key={roleOption}
                           type="button"
-                          onClick={() => setRole(roleOption)}
+                          onClick={() => setRole(roleOption as UserRole)}
                           className={`p-6 border-2 rounded-lg text-center transition-all hover:shadow-md ${
                             role === roleOption
                               ? 'border-green-500 bg-green-50'
@@ -304,7 +372,7 @@ export default function RegisterPage() {
                   {role === 'restaurant' && (
                     <div className="space-y-2">
                       <Label htmlFor="cuisine">Cuisine Type *</Label>
-                      <Select>
+                      <Select value={formData.cuisine} onValueChange={(value) => setFormData({ ...formData, cuisine: value })}>
                         <SelectTrigger>
                           <SelectValue placeholder="Select cuisine type" />
                         </SelectTrigger>
@@ -327,6 +395,8 @@ export default function RegisterPage() {
                         type="number"
                         placeholder="5"
                         min="1"
+                        value={formData.fleetSize}
+                        onChange={(e) => setFormData({ ...formData, fleetSize: e.target.value })}
                         required
                       />
                     </div>
@@ -338,6 +408,8 @@ export default function RegisterPage() {
                       <Input
                         id="license"
                         placeholder="INS-12345"
+                        value={formData.licenseNumber}
+                        onChange={(e) => setFormData({ ...formData, licenseNumber: e.target.value })}
                         required
                       />
                     </div>
